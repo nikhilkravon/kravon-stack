@@ -8,7 +8,8 @@
     "dev": "nodemon server.js",
     "migrate": "node db/migrate.js",
     "seed": "node db/seeds/seed.js",
-    "validate": "node scripts/validate-config.js"
+    "validate": "node scripts/validate-config.js",
+    "test": "node --test --test-concurrency=1 \"test/**/*.test.js\""
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1061.0",
@@ -27,6 +28,8 @@
     "zod": "^3.22.4"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.5.8",
+    "@electric-sql/pglite-socket": "0.2.11",
     "nodemon": "^3.0.2"
   },
   "engines": {

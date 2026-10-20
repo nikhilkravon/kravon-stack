@@ -77,11 +77,12 @@ const STEPS = [
     process.exit(1);
   }
 
-  // Record in schema_migrations
+  // Record in schema_migrations. 'v22b' — v22-seed-roles.js already owns 'v22';
+  // sharing the version meant whichever ran second was silently never recorded.
   try {
     await client.query(
       `INSERT INTO platform.schema_migrations (version, name)
-       VALUES ('v22', 'session-billing')
+       VALUES ('v22b', 'session-billing')
        ON CONFLICT (version) DO NOTHING`
     );
     console.log('  ✓ Recorded in platform.schema_migrations');

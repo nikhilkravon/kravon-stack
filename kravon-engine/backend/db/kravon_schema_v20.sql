@@ -20,6 +20,11 @@
 --   [V20-10] notifications schema + notifications.notifications added (v19)
 --   [V20-11] tenant.notification_preferences added (v19)
 --   [V20-12] platform.schema_migrations added (NEW — migration state tracking)
+--   [V20-13] platform.event_outbox brought to the production shape (2026-10-21 audit)
+--   [V20-14] asset_type gains 'story' (present in production, required by presence editor)
+--
+-- Fresh install: apply this file, then run db/migrations v21 → v22-seed-roles →
+-- v22-session-billing → v23 … v27 → v28-reconcile-history, in that order.
 --
 -- Creation order (dependency-safe):
 --   Extensions → ENUMs → Schemas
@@ -53,8 +58,9 @@ CREATE EXTENSION IF NOT EXISTS "pg_trgm";
 --       tenant.restaurants.plan is VARCHAR(20) with a CHECK constraint (v15).
 -- ============================================================
 
+-- [V20-14] 'story' matches production (used by domains/presence/service.js and seeds).
 CREATE TYPE asset_type AS ENUM (
-    'logo', 'banner', 'favicon', 'og_image', 'gallery', 'other'
+    'logo', 'banner', 'favicon', 'og_image', 'gallery', 'other', 'story'
 );
 
 CREATE TYPE menu_type AS ENUM (
@@ -1933,25 +1939,35 @@ CREATE INDEX IF NOT EXISTS idx_customer_events_type     ON insights.customer_eve
 -- PLATFORM SCHEMA (remaining tables)
 -- ============================================================
 
+-- [V20-13] Matches production: v20 shape + the v23-era outbox hot-fix + aggregate_* made nullable.
+-- services/outbox.poller.js reads attempts / last_error / delivered_at / next_attempt_at.
+-- aggregate_* and retry_count / error_detail / processed_at are legacy, kept for compatibility.
+-- Without this, v23's poll index fails on a fresh install ("next_attempt_at does not exist").
 CREATE TABLE platform.event_outbox (
-    id             UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id      UUID          NOT NULL,
-    event_type     TEXT          NOT NULL,
-    aggregate_type TEXT          NOT NULL,
-    aggregate_id   UUID          NOT NULL,
-    payload        JSONB         NOT NULL DEFAULT '{}',
-    status         outbox_status NOT NULL DEFAULT 'pending',
-    retry_count    SMALLINT      NOT NULL DEFAULT 0
-                       CHECK (retry_count >= 0 AND retry_count <= 25),
-    error_detail   TEXT,
-    created_at     TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
-    processed_at   TIMESTAMPTZ,
+    id              UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id       UUID          NOT NULL,
+    event_type      TEXT          NOT NULL,
+    aggregate_type  TEXT,
+    aggregate_id    UUID,
+    payload         JSONB         NOT NULL DEFAULT '{}',
+    status          outbox_status NOT NULL DEFAULT 'pending',
+    retry_count     SMALLINT      NOT NULL DEFAULT 0
+                        CHECK (retry_count >= 0 AND retry_count <= 25),
+    error_detail    TEXT,
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    processed_at    TIMESTAMPTZ,
+    attempts        INT           NOT NULL DEFAULT 0,
+    last_error      TEXT,
+    delivered_at    TIMESTAMPTZ,
+    next_attempt_at TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     FOREIGN KEY (tenant_id) REFERENCES tenant.restaurants(id)
 );
 
 CREATE INDEX idx_outbox_pending ON platform.event_outbox(created_at, retry_count)
     WHERE status IN ('pending','failed');
 CREATE INDEX idx_outbox_tenant  ON platform.event_outbox(tenant_id, created_at DESC);
+CREATE INDEX idx_event_outbox_poll ON platform.event_outbox (next_attempt_at, status)
+    WHERE status IN ('pending', 'failed');
 
 
 CREATE TABLE IF NOT EXISTS platform.events (
@@ -2488,7 +2504,7 @@ ON CONFLICT (version) DO NOTHING;
 -- insights      menu_views                     PLANNED
 -- insights      customer_segments              PLANNED
 -- insights      customer_events                PLANNED
--- platform      event_outbox                   PLANNED
+-- platform      event_outbox                   ACTIVE  [V20-13]
 -- platform      events                         PLANNED
 -- platform      webhooks                       PLANNED
 -- platform      webhook_deliveries             PLANNED
