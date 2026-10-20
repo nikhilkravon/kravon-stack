@@ -45,6 +45,6 @@ const arg = name => { const i = process.argv.indexOf(name); return i > -1 ? proc
     }
   } finally {
     client.release();
-    process.exit(process.exitCode || 0);
   }
+  process.exit(process.exitCode || 0);
 })().catch(err => { console.error(err.message); process.exit(1); });
