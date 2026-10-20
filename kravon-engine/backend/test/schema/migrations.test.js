@@ -33,7 +33,7 @@ const SYSTEM_ROLES = ['owner', 'manager', 'cashier', 'kitchen', 'host', 'caterin
 let freshBase, prodBase;
 const open = [];
 
-async function clone(base) { const db = await startDatabase({ from: base.pglite }); open.push(db); return db; }
+async function clone(base) { const db = await startDatabase({ from: base }); open.push(db); return db; }
 async function versions(db) {
   return (await db.query(`SELECT version, name FROM platform.schema_migrations ORDER BY version`)).rows;
 }
